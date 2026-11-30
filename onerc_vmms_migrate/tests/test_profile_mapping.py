@@ -113,7 +113,7 @@ class TestNativeProfileFacts(TestCase):
 		snap = snapshot(users={"amina@example.org": {"name": "amina@example.org"}}, employees={"E": employee})
 		cw = crosswalks(profession={"Recorded profession": "Other"})
 		profile = transform.build(snap, cw, CONF, TODAY)["bundles"][0]["profile"]
-		self.assertEqual(profile.get("vmms_profession"), "Other")
+		self.assertEqual(profile.get("vmms_professions"), [{"profession": "Other"}])
 		self.assertEqual(profile.get("vmms_other_profession"), "Recorded profession")
 		self.assertEqual(profile.get("vmms_blood_group"), "O+")
 

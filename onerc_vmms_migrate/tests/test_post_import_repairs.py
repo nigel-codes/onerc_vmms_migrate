@@ -340,6 +340,19 @@ class TestOriginalCreators(TestCase):
 		self.assertEqual((change["owner"], change["creation"]), ("Administrator", "2024-05-01 08:00:00"))
 		self.assertEqual((change["modified"], change["modified_by"]), ("2025-06-01 08:00:00", "Guest"))
 
+	def test_a_second_run_leaves_the_last_change_of_a_restored_record_alone(self):
+		old = {"owner": "kept@x.org", "creation": "2025-01-02 10:00:00", "modified": "2025-03-04 10:00:00", "modified_by": "old@x.org"}
+		current = self.current()
+		current.update(repairs.original_stamp([old], current, self.account))
+		self.assertEqual(repairs.original_stamp([old], current, self.account), {})
+		# The creator edits their own record here, and a later capture has a newer old date.
+		current.update(modified=datetime.datetime(2026, 12, 20, 9), modified_by="kept@x.org")
+		later = {**old, "modified": "2026-12-01 10:00:00"}
+		self.assertEqual(repairs.original_stamp([later], current, self.account), {})
+		# An older record joins the person: the origin moves, the last change stays.
+		first = {**old, "creation": "2024-01-02 10:00:00"}
+		self.assertEqual(repairs.original_stamp([first, later], current, self.account), {"creation": "2024-01-02 10:00:00"})
+
 	def test_a_record_already_right_needs_nothing_and_one_without_old_records_is_reported(self):
 		old = {"owner": "kept@x.org", "creation": "2025-01-02 10:00:00", "modified": "2025-01-02 10:00:00", "modified_by": "kept@x.org"}
 		current = frappe._dict(owner="kept@x.org", creation=datetime.datetime(2025, 1, 2, 10), modified=datetime.datetime(2025, 1, 2, 10), modified_by="kept@x.org")

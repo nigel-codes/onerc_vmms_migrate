@@ -982,7 +982,10 @@ def plan_original_creators() -> dict:
 	  the history import uses; one that is not on this site reads Administrator;
 	- the last change (modified, modified_by) goes back only on a record nobody
 	  has edited since the import (its last editor is still its importer).
-	  Anything a reviewer has done since keeps its date.
+	  Anything a reviewer has done since keeps its date;
+	- a record already carrying an old creation date was restored by an earlier
+	  run. Its owner is then often its last editor too, so that comparison says
+	  nothing any more: its last change is never touched again.
 	"""
 	ledger = frappe.db.sql("""select source_doctype, source_name, target_doctype, target_name
 		from `tabLegacy Migration Record` where target_doctype in %s""", (ORIGIN_TARGETS,))
@@ -1065,7 +1068,8 @@ def original_stamp(found, current, account) -> dict | None:
 	first = min(found, key=lambda row: str(row["creation"]))
 	last = max(found, key=lambda row: str(row.get("modified") or row["creation"]))
 	wanted = {"owner": account(first.get("owner")), "creation": first["creation"]}
-	if current.modified_by == current.owner:
+	restored = any(_same(current.creation, str(row["creation"])) for row in found)
+	if not restored and current.modified_by == current.owner:
 		wanted["modified"] = max(str(last.get("modified") or last["creation"]), str(first["creation"]))
 		wanted["modified_by"] = account(last.get("modified_by") or first.get("owner"))
 	return {field: value for field, value in wanted.items() if not _same(current.get(field), value)}

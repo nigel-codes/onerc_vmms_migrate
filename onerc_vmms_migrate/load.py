@@ -56,13 +56,13 @@ PROFILE_SCALARS = (
 	"residency_type",
 	"home_geo_node",
 	"vmms_disability_status",
-	"vmms_profession",
 	"vmms_other_profession",
 )
 PROFILE_TABLES = (
 	*NATIVE_TABLES.values(),
 	"identifications",
 	"vmms_disabilities",
+	"vmms_professions",
 	"vmms_education",
 	"vmms_work_experience",
 	"vmms_references",

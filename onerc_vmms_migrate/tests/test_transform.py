@@ -312,7 +312,7 @@ class TestDefaultRow(TestCase):
 		self.assertEqual(b["errors"], [])
 		# Deeper levels fall to "*" = "-", so the mapped county is where they live.
 		self.assertEqual(b["profile"]["home_geo_node"], "GEO-NBI-COUNTY")
-		self.assertEqual(b["profile"]["vmms_profession"], "Other")
+		self.assertEqual(b["profile"]["vmms_professions"], [{"profession": "Other"}])
 		self.assertEqual(b["profile"]["vmms_other_profession"], "Community Health Promoter")
 
 	def test_blank_star_row_changes_nothing(self):

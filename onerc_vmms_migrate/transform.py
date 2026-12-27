@@ -416,7 +416,9 @@ def _profile(b, email, user, employee, applicant, person, snapshot, cw, conf, to
 	if profession:
 		target = _mapped(b, cw, "profession", profession)
 		if target:
-			profile["vmms_profession"] = target
+			# A list on the destination since vmmsx's `install_profession_list`;
+			# the old system held one, so it becomes the only row.
+			profile["vmms_professions"] = [{"profession": target}]
 			if target.casefold() == "other":
 				profile["vmms_other_profession"] = raw_text(profession)
 

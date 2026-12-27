@@ -358,3 +358,30 @@ class TestOriginalCreators(TestCase):
 		current = frappe._dict(owner="kept@x.org", creation=datetime.datetime(2025, 1, 2, 10), modified=datetime.datetime(2025, 1, 2, 10), modified_by="kept@x.org")
 		self.assertEqual(repairs.original_stamp([old], current, self.account), {})
 		self.assertIsNone(repairs.original_stamp([], current, self.account))
+
+
+class TestHistoryAuthors(TestCase):
+	@staticmethod
+	def account(old):
+		return {"old@x.org": "new@x.org", "Guest": "Guest"}.get(old, "Administrator")
+
+	def change(self, old=None, **current):
+		row = {"owner": "old@x.org", "modified_by": "old@x.org", "modified": "2025-03-04 10:00:00", **(old or {})}
+		return repairs.history_author([row], frappe._dict({"owner": "Administrator", "modified_by": "Administrator",
+			"modified": datetime.datetime(2025, 3, 4, 10), **current}), self.account)
+
+	def test_the_old_creator_and_last_editor_come_back(self):
+		self.assertEqual(self.change(), {"owner": "new@x.org", "modified_by": "new@x.org"})
+
+	def test_a_record_saved_here_since_keeps_its_editor(self):
+		self.assertEqual(self.change(modified=datetime.datetime(2026, 12, 1)), {"owner": "new@x.org"})
+		self.assertEqual(self.change(modified_by="staff@x.org", owner="staff@x.org"), {})
+
+	def test_guest_never_becomes_an_owner_and_an_absent_account_stays_administrator(self):
+		self.assertEqual(self.change({"owner": "Guest", "modified_by": "gone@x.org"}), {})
+
+	def test_the_editor_comes_from_the_version_the_record_was_made_from(self):
+		rows = [{"owner": "old@x.org", "modified_by": "gone@x.org", "modified": "2026-12-20 10:00:00"},
+			{"owner": "old@x.org", "modified_by": "old@x.org", "modified": "2025-03-04 10:00:00"}]
+		current = frappe._dict(owner="new@x.org", modified_by="Administrator", modified=datetime.datetime(2025, 3, 4, 10))
+		self.assertEqual(repairs.history_author(rows, current, self.account), {"modified_by": "new@x.org"})

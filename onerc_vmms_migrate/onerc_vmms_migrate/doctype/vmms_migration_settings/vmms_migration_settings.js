@@ -4,6 +4,7 @@ const repair_choices = [
  ['system_manager', 'Remove System Manager from the Navari and placeholder accounts'],
  ['desk_access', 'Take the desk away from volunteers and members'],
  ['coordinator_areas', 'Give County Coordinators their old branch'],
+ ['people_updates', 'Bring in what the old site changed for people already imported'],
  ['waiting_applications', 'Put Hold and Replied applications back in review'],
  ['approved_without_volunteer', 'Make volunteers from approved applications that have none'],
  ['identity_numbers', 'File untyped 7–8 digit ID numbers as National ID'],
@@ -12,6 +13,8 @@ const repair_choices = [
  ['approval_routing', 'Queue imported waiting records with their current reviewers, without emailing them'],
  ['reviewer_notes', 'Copy the comments reviewers left on old applications and memberships'],
  ['original_creators', 'Give imported people records their original creator and dates'],
+ ['history_authors', 'Give imported projects, deployments and events their original creator and last editor'],
+ ['import_entries', 'Remove the change and attachment entries the import itself added'],
  ['held_mail', 'Set aside mail queued during the cutover so it is not sent']
 ];
 const mapping_kinds = ['internet_access', 'motivation', 'disability_status', 'marital_status', 'citizenship', 'branch', 'residence', 'membership_type', 'volunteer_status', 'gender', 'identification_type', 'supporting_document', 'disability', 'language', 'skill', 'profession', 'education_level', 'driving_licence_class', 'licence_type', 'question'];

@@ -1,5 +1,6 @@
 """Transfer every captured login, including people without a volunteer record."""
 import hashlib
+from types import SimpleNamespace
 
 import frappe
 
@@ -8,13 +9,22 @@ from onerc_vmms_migrate.history_model import canonical
 from onerc_vmms_migrate.silence import SilenceBreached
 
 
+def tally(result, context):
+    result['passwords_updated'] += len(context.get('password_restorations', []))
+    result['passwords_kept'] += context.get('passwords_kept', [])
+
+
 def transfer(snapshot, conf, run_id, progress=None, stop=None):
+    from onerc_vmms_migrate.login_restoration import follow_source
     from onerc_vmms_migrate.placeholder_emails import login_email, prepare
     if "_migration_identity_emails" not in snapshot or not conf.get("assign_missing_emails"):
         prepare(snapshot, conf)
     result = {'loaded': 0, 'existing': 0, 'failed': [], 'without_password': 0,
               'roles_requiring_review': [], 'excluded': [], 'total': len(snapshot['users']), 'placeholder_accounts': 0, 'changed': []}
     workspace.write_json(workspace.path('account-failures-in-progress.json'),[])
+    # Passwords are updated only from the capture itself (login_restoration).
+    source = SimpleNamespace(data=snapshot)
+    result.update(passwords_updated=0, passwords_kept=[])
     processed = 0
     for index, row in enumerate(snapshot['users'].values(), 1):
         if processed and stop and stop():
@@ -26,8 +36,13 @@ def transfer(snapshot, conf, run_id, progress=None, stop=None):
         fingerprint=hashlib.sha256(canonical(row).encode()).hexdigest()
         prior=frappe.db.get_value(load.LEDGER,{'person_key':'account:'+email},'source_hash') if email else None
         if prior and prior!=fingerprint:
-            result['changed'].append({'source_user':row['name'],'action':'Source account changed; existing credentials, state and roles preserved'})
+            result['changed'].append({'source_user':row['name'],'action':'Source account changed; existing state and roles preserved, password follows the old site'})
             result['existing']+=1
+            context = {'bundle':{},'conf':conf,'source':source,'warnings':[],'run_id':run_id}
+            if frappe.db.exists('User',email):
+                follow_source(context, {'email':email,'source_name':row['name'],
+                    'password_hash':snapshot.get('password_hashes', {}).get(row['name'])})
+            tally(result, context)
             continue
         password = snapshot.get('password_hashes', {}).get(row['name'])
         roles = [r.get('role') for r in row.get('roles') or [] if r.get('role')]
@@ -50,7 +65,7 @@ def transfer(snapshot, conf, run_id, progress=None, stop=None):
                 login['legacy_email_placeholder'] = 1
             context={'bundle':{'user':login,'profile':{'first_name':row.get('first_name') or '',
                 'middle_name':row.get('middle_name'),'last_name':row.get('last_name') or ''}},
-                'conf':conf,'ledger':[],'warnings':[],'run_id':run_id}
+                'conf':conf,'source':source,'ledger':[],'warnings':[],'run_id':run_id}
             context['bundle']['key']='account:'+email
             context['bundle']['source_hash']=hashlib.sha256(canonical(row).encode()).hexdigest()
             if placeholder:
@@ -75,6 +90,7 @@ def transfer(snapshot, conf, run_id, progress=None, stop=None):
                     'source_hash':hashlib.sha256(canonical(row).encode()).hexdigest(),
                     'run_id':run_id}).insert(ignore_permissions=True)
             result['existing' if existed else 'loaded'] += 1
+            tally(result, context)
             result['placeholder_accounts'] += int(placeholder)
             result['without_password'] += int(not password)
         except SilenceBreached:

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.8 — 2026-12-27
+
+- A volunteer or member this site created itself gives up a number the old site also issued: it moves to the next free number and its links follow, inside the importing person's savepoint. Listed in `*-people-renumbered.csv`. A number that came from the old site never moves; two old claims on one number still stop.
+- An existing login takes the old site's current password during the live people import, in the people and accounts phases, including accounts already imported. Each update leaves an Activity Log row and ends that login's sessions after commit. System Managers keep their password. This replaces the single-account approval list of 0.7.4.
+
 ## 0.7.8 — 2026-11-13
 
 - Build historical-date previews from the same captured enrichment used during the people/account import. Verify account-only ledger hashes against the exact supported captured row representation; older raw-row hashes remain supported without borrowing unverified dates from another representation.

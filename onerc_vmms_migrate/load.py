@@ -163,6 +163,7 @@ def load_bundle(bundle: dict, source, conf, run_id: str, dry_run: bool = False) 
 		"phone_review": ctx.get("phone_review", []),
 		"review_values": bundle.get("_review_values", []),
 		"password_restorations": ctx.get("password_restorations", []),
+		"renumbered": ctx.get("renumbered", []),
 	}
 
 
@@ -205,16 +206,10 @@ def _user(ctx) -> str | None:
 			"target_doctype": "User", "target_name": email,
 		}):
 			raise ValueError("A migration placeholder login is already claimed without the original source mapping; resolve it before importing.")
-		if ctx["conf"].get("preserve_passwords") and login.get("password_hash"):
-			import hmac
-
-			rows = frappe.db.sql("SELECT password FROM __Auth WHERE doctype='User' AND name=%s AND fieldname='password' AND encrypted=0", (email,))
-			if not rows or not hmac.compare_digest(str(rows[0][0]), login["password_hash"]):
-				from onerc_vmms_migrate.login_restoration import restore_approved
-				if not restore_approved(ctx, login):
-					raise ValueError("An existing target login has a different password credential. Resolve the account conflict before migration; its password was not changed.")
-		# Adopt without changing roles or enabled state. A credential mismatch
-		# is allowed only by the explicit account restoration above.
+		from onerc_vmms_migrate.login_restoration import DIFFERENT, follow_source
+		if follow_source(ctx, login) == DIFFERENT:
+			raise ValueError("An existing target login has a different password credential. Resolve the account conflict before migration; its password was not changed.")
+		# Adopt without changing roles or enabled state.
 		ctx["warnings"].append(f"login {email} already existed; adopted with its roles and enabled state kept")
 		_ledger(ctx, "User", login["source_name"], "User", email, "adopted")
 		return email
@@ -458,7 +453,8 @@ def _volunteer(ctx, profile: str) -> str:
 		_ledger(ctx, "Employee", data["source_name"], "VMMS Volunteer", existing, "adopted")
 		return existing
 
-	volunteer = create("VMMS Volunteer", profile, [data["source_name"]], {"home_geo_node": data["home_geo_node"]})
+	volunteer = create("VMMS Volunteer", profile, [data["source_name"]], {"home_geo_node": data["home_geo_node"]},
+		renumbered=ctx.setdefault("renumbered", []))
 	volunteer.joined_on = data["joined_on"]
 	volunteer.set("skills", [])
 	volunteer.set("emergency_contacts", _review_emergency_contacts(ctx, application["emergency_contacts"]))
@@ -538,7 +534,8 @@ def _member(ctx, profile: str) -> str:
 		values = {field: value for field, value in {"legacy_member_id": source_name, "customer_name": data.get("customer_name"),
 		    "customer": data.get("customer") if data.get("customer") and frappe.db.exists("Customer",data["customer"]) else None}.items()
 		          if meta.has_field(field) and value is not None}
-		member = create("VMMS Member", profile, data["source_names"], values)
+		member = create("VMMS Member", profile, data["source_names"], values,
+			renumbered=ctx.setdefault("renumbered", []))
 	if data["joined_on"] and not member.joined_on:
 		member.db_set("joined_on", data["joined_on"], update_modified=False)
 	for field in ("creation","modified"):

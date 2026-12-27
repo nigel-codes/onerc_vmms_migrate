@@ -468,6 +468,13 @@ def _volunteer(ctx, profile: str) -> str:
 	volunteer.save(ignore_permissions=True)
 	_ledger(ctx, "Employee", data["source_name"], "VMMS Volunteer", volunteer.name)
 
+	if ctx.get("existing_application"):
+		# people_catch_up: their application came across before it was accepted.
+		frappe.db.set_value("VMMS Volunteer Application", ctx["existing_application"],
+			{"volunteer": volunteer.name, "legacy_orphan_application": 0}, update_modified=False)
+		_mark_approved(frappe._dict(doctype="VMMS Volunteer Application", name=ctx["existing_application"]))
+		return volunteer.name
+
 	app = frappe.get_doc(
 		{
 			"doctype": "VMMS Volunteer Application",

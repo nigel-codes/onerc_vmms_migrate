@@ -37,6 +37,9 @@ Added on 16 November 2026, for the history import and the end of the cutover:
 14. Mail queued while the cutover held email is set aside (status Error, with
    the reason), so Finish cutover does not send it. Retry Sending in the Email
    Queue list sends any one of them deliberately.
+15. People already imported get what the old site did for them since: their
+   volunteer record, new memberships, and decisions on what was waiting
+   (`people_catch_up`, 27 December). Runs before 4 and 5, which finish the job.
 
 Each repair finds what still needs repairing, so it is safe to run again: after
 a later people capture it repairs only the newcomers, and a stopped run is
@@ -57,7 +60,7 @@ from pathlib import Path
 import frappe
 from frappe.utils import get_datetime, getdate, now_datetime, today
 
-from onerc_vmms_migrate import silence, workspace
+from onerc_vmms_migrate import people_catch_up, silence, workspace
 
 SETTINGS = "VMMS Migration Settings"
 ARCHIVE = "Legacy VMMS Document"
@@ -68,6 +71,7 @@ REPAIRS = {
 	"system_manager": "Remove System Manager from the Navari and placeholder accounts",
 	"desk_access": "Take the desk away from volunteers and members",
 	"coordinator_areas": "Give County Coordinators their old branch",
+	"people_updates": "Bring in what the old site changed for people already imported",
 	"waiting_applications": "Put Hold and Replied applications back in review",
 	"approved_without_volunteer": "Make volunteers from approved applications that have none",
 	"identity_numbers": "File untyped 7–8 digit ID numbers as National ID",
@@ -1368,6 +1372,7 @@ PLANS = {
 	"system_manager": plan_system_manager,
 	"desk_access": plan_desk_access,
 	"coordinator_areas": plan_coordinator_areas,
+	"people_updates": people_catch_up.plan,
 	"waiting_applications": plan_waiting_applications,
 	"approved_without_volunteer": plan_approved_without_volunteer,
 	"identity_numbers": plan_identity_numbers,
@@ -1384,6 +1389,7 @@ APPLY = {
 	"system_manager": apply_system_manager,
 	"desk_access": apply_desk_access,
 	"coordinator_areas": apply_coordinator_areas,
+	"people_updates": people_catch_up.apply,
 	"waiting_applications": apply_waiting_applications,
 	"approved_without_volunteer": apply_approved_without_volunteer,
 	"identity_numbers": apply_identity_numbers,

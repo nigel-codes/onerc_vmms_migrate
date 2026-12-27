@@ -4,6 +4,7 @@ const repair_choices = [
  ['system_manager', 'Remove System Manager from the Navari and placeholder accounts'],
  ['desk_access', 'Take the desk away from volunteers and members'],
  ['coordinator_areas', 'Give County Coordinators their old branch'],
+ ['people_updates', 'Bring in what the old site changed for people already imported'],
  ['waiting_applications', 'Put Hold and Replied applications back in review'],
  ['approved_without_volunteer', 'Make volunteers from approved applications that have none'],
  ['identity_numbers', 'File untyped 7–8 digit ID numbers as National ID'],

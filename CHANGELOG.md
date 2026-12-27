@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.9 — 2026-12-27
+
+- New repair `history_authors`: imported history shows its old creator and last editor. Only a name still reading Administrator changes; a record saved here since keeps its editor. Volunteers made from approved applications take who accepted the application, and when.
+- New repair `import_entries`: removes the timeline entries the import and these repairs saved on imported records. Each removed row is first kept in full under the private `*-import-entries-removed` report.
+
 ## 0.10.8 — 2026-12-27
 
 - A volunteer or member this site created itself gives up a number the old site also issued: it moves to the next free number and its links follow, inside the importing person's savepoint. Listed in `*-people-renumbered.csv`. A number that came from the old site never moves; two old claims on one number still stop.

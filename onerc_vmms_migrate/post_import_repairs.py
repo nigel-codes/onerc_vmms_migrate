@@ -29,7 +29,12 @@ Added on 16 November 2026, for the history import and the end of the cutover:
 11. Imported people records (accounts, profiles, volunteers, applications,
    members and memberships) show who created them on the old site and when,
    as an update of that site would, not the account that ran the import.
-12. Mail queued while the cutover held email is set aside (status Error, with
+12. Imported projects, deployments, requests, events, bookings and tickets
+   show their old creator and last editor, not Administrator (27 December).
+13. The entries the import itself left in the timelines ("X changed Status
+   from Prospective to Active", "X attached photo.jpg") are removed. The old
+   site has none of them, and a private report keeps each one in full.
+14. Mail queued while the cutover held email is set aside (status Error, with
    the reason), so Finish cutover does not send it. Retry Sending in the Email
    Queue list sends any one of them deliberately.
 
@@ -46,6 +51,7 @@ import re
 import sqlite3
 from collections import Counter, defaultdict
 from contextlib import closing, contextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import frappe
@@ -54,6 +60,7 @@ from frappe.utils import get_datetime, getdate, now_datetime, today
 from onerc_vmms_migrate import silence, workspace
 
 SETTINGS = "VMMS Migration Settings"
+ARCHIVE = "Legacy VMMS Document"
 CONFIRMATION = "REPAIR"
 PAGE = 50
 
@@ -69,6 +76,8 @@ REPAIRS = {
 	"approval_routing": "Queue imported waiting records with their current reviewers, without emailing them",
 	"reviewer_notes": "Copy the comments reviewers left on old applications and memberships",
 	"original_creators": "Give imported people records their original creator and dates",
+	"history_authors": "Give imported projects, deployments and events their original creator and last editor",
+	"import_entries": "Remove the change and attachment entries the import itself added",
 	"held_mail": "Set aside mail queued during the cutover so it is not sent",
 }
 ORDER = tuple(REPAIRS)
@@ -1099,7 +1108,214 @@ def apply_original_creators(plan, progress, quiet) -> dict:
 	return {"restored": dict(restored)}
 
 
-# --- 12. mail held by the cutover ----------------------------------------
+# --- 12. who made and last changed the imported history -------------------
+
+# People records are original_creators' work; messages carry their own author.
+NOT_HISTORY = (*ORIGIN_SOURCES, "Version", "Comment", "Communication", "HD Ticket Comment", "ToDo", "File")
+
+
+def plan_history_authors() -> dict:
+	"""The old creator and last editor on projects, deployments, requests,
+	events, bookings and tickets.
+
+	The history import wrote Administrator as the last editor of everything and
+	as the creator of most of it. The old names come from the archive row each
+	record was made from. Only a name still reading Administrator changes, and
+	the last editor only while the record still carries the old change date:
+	anything saved here since keeps its editor. A record Guest made stays with
+	Administrator, because an owner of Guest is every signed-out visitor.
+
+	A volunteer the repair made from an approved application has no old record.
+	It takes the application's last old change: who accepted it, and when.
+	"""
+	account = _account_here()
+	todo, outcomes = [], Counter()
+	sources = [dt for dt in _column(f"select distinct source_doctype from `tab{ARCHIVE}`") if dt not in NOT_HISTORY]
+	for source in sources:
+		old = defaultdict(list)
+		for row in frappe.db.sql(f"""select target_doctype, target_name, json_value(source_payload, '$.owner') as owner,
+			json_value(source_payload, '$.modified_by') as modified_by, json_value(source_payload, '$.modified') as modified
+			from `tab{ARCHIVE}` where source_doctype = %s and conversion_status = 'Converted'
+			and ifnull(target_name, '') != ''""", (source,), as_dict=True):
+			old[(row.target_doctype, str(row.target_name))].append(row)
+		for doctype in sorted({key[0] for key in old}):
+			if not frappe.db.table_exists(doctype):
+				continue
+			for part in _chunks([name for dt, name in old if dt == doctype]):
+				for current in frappe.db.sql(f"""select name, owner, modified, modified_by from `tab{doctype}`
+					where name in %s""", (tuple(part),), as_dict=True):
+					change = history_author(old[(doctype, str(current.name))], current, account)
+					outcomes[f"{doctype}: " + ("to restore" if change else "already right")] += 1
+					if change:
+						todo.append({"doctype": doctype, "name": current.name, "set": change})
+	for item in _volunteers_made_here(account):
+		outcomes["VMMS Volunteer made from an approved application: to restore"] += 1
+		todo.append(item)
+	return {"summary": dict(sorted(outcomes.items())), "details": {"examples": todo[:DETAIL_ROWS]}, "todo": todo}
+
+
+def history_author(rows, current, account) -> dict:
+	"""The fields to change on one record; rows are its archived old versions."""
+	change = {}
+	if current.owner == "Administrator":
+		owner = account(rows[0].get("owner"))
+		if owner not in ("Administrator", "Guest"):
+			change["owner"] = owner
+	if current.modified_by == "Administrator":
+		# The version it was made from: a later capture archives a newer one.
+		made_from = next((row for row in rows if row.get("modified") and current.modified
+			and get_datetime(row["modified"]) == get_datetime(current.modified)), None)
+		editor = account(made_from.get("modified_by")) if made_from else "Administrator"
+		if editor != "Administrator":
+			change["modified_by"] = editor
+	return change
+
+
+def _volunteers_made_here(account) -> list[dict]:
+	"""Volunteers whose only origin is an imported application, still named
+	after the account that ran the repair."""
+	operators = _operators()
+	if not operators:
+		return []
+	todo = []
+	for row in frappe.db.sql("""select v.name, v.creation, a.name as application from `tabVMMS Volunteer` v
+		join `tabVMMS Volunteer Application` a on a.volunteer = v.name
+		join `tabLegacy Migration Record` l on l.target_doctype = 'VMMS Volunteer Application'
+			and l.target_name = a.name and l.source_doctype = 'Job Applicant'
+		where v.owner in %s and not exists (select 1 from `tabLegacy Migration Record` m
+			where m.target_doctype = 'VMMS Volunteer' and m.target_name = v.name)
+		group by v.name""", (operators,), as_dict=True):
+		old = old_application(row.application)
+		if not old or not old.get("modified") or _same(row.creation, str(old["modified"])):
+			continue
+		editor = account(old.get("modified_by"))
+		todo.append({"doctype": "VMMS Volunteer", "name": row.name, "set": {
+			"owner": "Administrator" if editor == "Guest" else editor, "creation": str(old["modified"])}})
+	return todo
+
+
+def _account_here():
+	"""An old account as it is known here, or Administrator when it is not here."""
+	accounts = dict(frappe.db.sql("""select source_name, target_name from `tabLegacy Migration Record`
+		where source_doctype = 'User' and target_doctype = 'User'"""))
+	present = {name.lower(): name for name in _column("select name from tabUser")}
+
+	def account(old):
+		return present.get(str(accounts.get(old) or old or "").lower(), "Administrator")
+
+	return account
+
+
+def _operators() -> tuple:
+	"""The accounts the people import ran as: the ledger rows are theirs."""
+	return tuple(_column("select distinct owner from `tabLegacy Migration Record`"))
+
+
+# --- 13. entries the import left in the timeline --------------------------
+
+IMPORT_SECONDS = 60  # a person is written, with their ledger rows, in one go
+LONGEST_REPAIR = timedelta(hours=3)
+IMPORTED_FILE = "/files/vmms-[0-9a-f]{64}"  # file_transfer names every copied file this way
+ENTRIES = {
+	"changes the import saved": "Version",
+	"changes these repairs saved": "Version",
+	"new account shared with its owner": "Comment",
+	"files the import attached": "Comment",
+}
+
+
+def plan_import_entries() -> dict:
+	"""Timeline entries made by the import itself, on records it brought in:
+	"X changed Status from Prospective to Active", "X attached photo.jpg".
+
+	The old site has no such entries. Each kind is recognised by what only the
+	import leaves behind, always under an account the import ran as:
+
+	- a change saved within a minute of the record's own ledger row;
+	- a change saved while Apply repairs was running (its report has the times);
+	- the share Frappe adds when an account is inserted;
+	- an attachment under the import's own file name, made with the File row.
+
+	Old edits brought across are never matched: their Version names are the
+	importer's 32-character ones. Everything removed is first written in full
+	to a private report file.
+	"""
+	operators = _operators()
+	found = {label: [] for label in ENTRIES}
+	skipped = []
+	if operators:
+		ledger = "join `tabLegacy Migration Record` l on l.target_doctype = {0} and l.target_name = {1}"
+		on_version = ledger.format("v.ref_doctype", "v.docname")
+		on_comment = ledger.format("c.reference_doctype", "c.reference_name")
+		found["changes the import saved"] = _column(f"""select distinct v.name from tabVersion v {on_version}
+			where v.owner = l.owner and char_length(v.name) != 32
+			and abs(timestampdiff(second, l.creation, v.creation)) <= %s""", (IMPORT_SECONDS,))
+		windows, skipped = _repair_times()
+		during = set()
+		for start, end in windows:
+			during |= set(_column(f"""select distinct v.name from tabVersion v {on_version}
+				where v.owner in %s and char_length(v.name) != 32 and v.creation between %s and %s""", (operators, start, end)))
+			during |= set(_column("""select v.name from tabVersion v join `tabVMMS Volunteer Application` a on a.volunteer = v.docname
+				where v.ref_doctype = 'VMMS Volunteer' and v.owner in %s and char_length(v.name) != 32
+				and v.creation between %s and %s""", (operators, start, end)))
+		found["changes these repairs saved"] = sorted(during - set(found["changes the import saved"]))
+		found["new account shared with its owner"] = _column(f"""select distinct c.name from tabComment c {on_comment}
+			where c.reference_doctype = 'User' and c.comment_type = 'Shared' and c.owner = l.owner and l.outcome = 'created'
+			and c.creation <= date_add(l.creation, interval %s second)""", (IMPORT_SECONDS,))
+		found["files the import attached"] = _column("""select distinct c.name from tabComment c join tabFile f
+			on f.attached_to_doctype = c.reference_doctype and f.attached_to_name = c.reference_name
+			where c.comment_type = 'Attachment' and c.content regexp %s and f.file_url regexp %s
+			and locate(f.file_url, c.content) > 0
+			and timestampdiff(second, f.creation, c.creation) between 0 and %s""",
+			(IMPORTED_FILE, IMPORTED_FILE, IMPORT_SECONDS))
+	todo = [{"table": ENTRIES[label], "name": name} for label, names in found.items() for name in names]
+	return {
+		"summary": {**{label: len(names) for label, names in found.items()}, "to_remove": len(todo),
+			"accounts_the_import_ran_as": list(operators)},
+		"details": {"repair_reports_without_usable_times": skipped},
+		"todo": todo,
+	}
+
+
+def _repair_times():
+	"""When each Apply repairs ran: its report folder is named after the start,
+	and its report was last written at the end."""
+	from zoneinfo import ZoneInfo
+
+	from frappe.utils import get_system_timezone
+
+	windows, skipped = [], []
+	reports = os.path.dirname(workspace.path("reports", "placeholder"))
+	for name in sorted(os.listdir(reports)) if os.path.isdir(reports) else ():
+		path = os.path.join(reports, name, "repairs-applied.json")
+		if not name.endswith("-repairs-apply") or not os.path.isfile(path):
+			continue
+		start = datetime.strptime(name[:15], "%Y%m%d-%H%M%S")
+		end = datetime.fromtimestamp(os.path.getmtime(path), ZoneInfo(get_system_timezone())).replace(tzinfo=None) + timedelta(seconds=1)
+		if start <= end <= start + LONGEST_REPAIR:
+			windows.append((start, end))
+		else:
+			skipped.append(name)  # the file was copied since; its time says nothing
+	return windows, skipped
+
+
+def apply_import_entries(plan, progress, quiet) -> dict:
+	directory = workspace.report_dir(_run_id("import-entries-removed"))
+	removed, done = Counter(), 0
+	for table in ("Version", "Comment"):
+		for number, part in enumerate(_chunks([row["name"] for row in plan["todo"] if row["table"] == table])):
+			rows = frappe.db.sql(f"select * from `tab{table}` where name in %s", (tuple(part),), as_dict=True)
+			workspace.write_json(os.path.join(directory, f"{table.lower()}-{number:05d}.json"), rows)
+			frappe.db.sql(f"delete from `tab{table}` where name in %s", (tuple(part),))
+			removed[table] += len(rows)
+			done += len(part)
+			_commit_page(quiet)
+			progress(done, len(plan["todo"]))
+	return {"changes_removed": removed["Version"], "comments_removed": removed["Comment"],
+		"kept_in": os.path.basename(directory)}
+
+
+# --- 14. mail held by the cutover ----------------------------------------
 
 HELD_STATUSES = ("Not Sent", "Partially Sent")
 HELD_NOTE = ("Held during the migration cutover and not sent (onerc_vmms_migrate). "
@@ -1160,6 +1376,8 @@ PLANS = {
 	"approval_routing": plan_approval_routing,
 	"reviewer_notes": plan_reviewer_notes,
 	"original_creators": plan_original_creators,
+	"history_authors": plan_history_authors,
+	"import_entries": plan_import_entries,
 	"held_mail": plan_held_mail,
 }
 APPLY = {
@@ -1174,6 +1392,8 @@ APPLY = {
 	"approval_routing": apply_approval_routing,
 	"reviewer_notes": apply_reviewer_notes,
 	"original_creators": apply_original_creators,
+	"history_authors": apply_original_creators,
+	"import_entries": apply_import_entries,
 	"held_mail": apply_held_mail,
 }
 

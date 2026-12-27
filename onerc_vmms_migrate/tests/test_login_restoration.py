@@ -1,4 +1,4 @@
-"""Restore only an approved captured credential, inside the person's transaction."""
+"""A login that already exists takes the old site's current password, inside the person's transaction."""
 
 from copy import deepcopy
 from types import SimpleNamespace
@@ -21,8 +21,11 @@ class TestApprovedLoginRestoration(TestCase):
 		self.audits = {}
 		self.database = MagicMock()
 		self.database.sql.side_effect = self.sql
+		self.system_managers = set()
 		self.database.exists.side_effect = lambda dt, name: (
-			name == self.email if dt == "User" else name in self.audits
+			name["parent"] in self.system_managers
+			if dt == "Has Role"
+			else name == self.email if dt == "User" else name in self.audits
 		)
 		self.database.after_commit.add.side_effect = self.callbacks.append
 		self.value = {
@@ -55,19 +58,6 @@ class TestApprovedLoginRestoration(TestCase):
 		self.enterContext(patch.object(frappe, "flags", frappe._dict(vmms_migration_import=True)))
 		self.enterContext(patch.object(frappe, "get_doc", side_effect=self.document))
 		self.enterContext(patch.object(batches, "checkpoint", return_value=self.value))
-		self.enterContext(
-			patch.object(
-				login_restoration,
-				"APPROVED_RESTORATIONS",
-				frozenset(
-					{
-						login_restoration.approval_key(
-							"destination.example.test", "source", "capture", "session", self.email, self.email
-						)
-					}
-				),
-			)
-		)
 		self.clear = self.enterContext(patch("frappe.sessions.clear_sessions"))
 		self.log_error = self.enterContext(patch.object(frappe, "log_error"))
 
@@ -91,7 +81,7 @@ class TestApprovedLoginRestoration(TestCase):
 		document.insert = insert
 		return document
 
-	def test_existing_login_restores_only_approved_source_password_and_remains_adopted(self):
+	def test_existing_login_takes_the_old_sites_password_and_remains_adopted(self):
 		before = deepcopy(self.value)
 		self.assertEqual(load._user(self.ctx), self.email)
 		self.assertTrue(pbkdf2_sha256.verify("synthetic-source-password", self.current_hash))
@@ -106,40 +96,52 @@ class TestApprovedLoginRestoration(TestCase):
 		for secret in (self.old_hash, self.source_hash, "synthetic-source-password"):
 			self.assertNotIn(secret, evidence)
 
-	def test_unapproved_existing_login_conflicts_still_stop_without_changing_credentials(self):
-		with patch.object(login_restoration, "APPROVED_RESTORATIONS", frozenset()):
-			with self.assertRaisesRegex(ValueError, "different password credential"):
-				load._user(self.ctx)
+	def test_a_system_manager_keeps_their_own_password_and_is_still_imported(self):
+		self.system_managers.add(self.email)
+		self.assertEqual(load._user(self.ctx), self.email)
 		self.assertEqual(self.current_hash, self.old_hash)
+		self.assertEqual(self.ctx["passwords_kept"], [self.email])
 		self.assertFalse(self.callbacks)
 		self.assertFalse(self.audits)
 
-	def test_approval_does_not_transfer_to_a_different_site_session_capture_or_source(self):
-		for key in ("source_id", "capture_id", "session_id", "run_id", "scope", "mode", "status", "phase"):
+	def test_the_accounts_phase_updates_passwords_too(self):
+		self.value["phase"] = "accounts"
+		self.assertEqual(self.follow(), login_restoration.UPDATED)
+		self.assertEqual(self.current_hash, self.source_hash)
+
+	def follow(self):
+		return login_restoration.follow_source(self.ctx, self.login)
+
+	def test_a_conflict_outside_the_live_import_still_stops(self):
+		self.value["mode"] = "test"
+		with self.assertRaisesRegex(ValueError, "different password credential"):
+			load._user(self.ctx)
+		self.assertEqual(self.current_hash, self.old_hash)
+
+	def test_only_the_session_and_capture_in_progress_may_change_a_password(self):
+		for key in ("source_id", "capture_id", "run_id", "scope", "mode", "status", "phase"):
 			with self.subTest(key=key):
 				before = self.value[key]
 				self.value[key] = "different"
-				self.assertFalse(login_restoration.restore_approved(self.ctx, self.login))
+				self.assertEqual(self.follow(), login_restoration.DIFFERENT)
 				self.value[key] = before
-		frappe.local.site = "another.example.test"
-		self.assertFalse(login_restoration.restore_approved(self.ctx, self.login))
 		self.assertEqual(self.current_hash, self.old_hash)
 
 	def test_only_the_recipient_verified_captured_hash_is_accepted(self):
 		self.snapshot["password_hashes"][self.email] = self.old_hash
-		self.assertFalse(login_restoration.restore_approved(self.ctx, self.login))
+		self.assertEqual(self.follow(), login_restoration.DIFFERENT)
 		self.snapshot["password_hashes"][self.email] = self.source_hash
 		self.snapshot["source"]["logins"]["included"] = False
-		self.assertFalse(login_restoration.restore_approved(self.ctx, self.login))
+		self.assertEqual(self.follow(), login_restoration.DIFFERENT)
 		self.assertFalse(self.audits)
 		self.assertEqual(self.current_hash, self.old_hash)
 
 	def test_untrusted_or_unprotected_load_cannot_restore_a_password(self):
 		frappe.flags.vmms_migration_import = False
-		self.assertFalse(login_restoration.restore_approved(self.ctx, self.login))
+		self.assertEqual(self.follow(), login_restoration.DIFFERENT)
 		frappe.flags.vmms_migration_import = True
 		self.ctx["conf"]["preserve_passwords"] = False
-		self.assertFalse(login_restoration.restore_approved(self.ctx, self.login))
+		self.assertEqual(self.follow(), login_restoration.SAME)
 		self.assertEqual(self.current_hash, self.old_hash)
 
 	def test_successful_commit_cleanup_expires_only_this_accounts_other_sessions(self):

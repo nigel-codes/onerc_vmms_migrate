@@ -463,7 +463,7 @@ def step(value, source, conf, progress=None):
 
 	name = f"batch-{value['attempt_number']:06d}-{phase}"
 	run._write_csv(directory, name + "-failures.csv", failures)
-	for kind in ("held","external","changed","review_values"):
+	for kind in ("held","external","changed","review_values","renumbered"):
 		if summary.get(kind):run._write_csv(directory,name+"-"+kind+".csv",summary[kind])
 	if summary.get("phone_review"):
 		run._write_csv(directory, name + "-phone-review.csv", summary["phone_review"])

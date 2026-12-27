@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.11 — 2026-12-27
+
+- `people_updates` gives a migration record to applications the history import made (people who applied again after their own import), so the repairs recognise them, an old decision on them can be saved, and a volunteer accepted from one is put on it instead of on a second application.
+
 ## 0.10.10 — 2026-12-27
 
 - New repair `people_updates` (`people_catch_up.py`): brings in what the old site did for people already imported. Volunteer records made since come in under their old number, on the application that was waiting; new memberships are added; decisions, payments and renewals on waiting or imported ones follow the old site. A decision or payment made here is never replaced: it is listed. Branch and volunteer status differences are listed only. Run it before the other repairs, then Import history again for deployment requests that were waiting for those volunteers.

@@ -83,6 +83,7 @@ def plan() -> dict:
 		enrich(snapshot)
 		bundles = batches.build(snapshot, conf)["bundles"]
 		known = _known()
+		unrecorded = _unrecorded_applications(known)
 		todo, counts, listed = [], Counter(), defaultdict(list)
 		for bundle in bundles:
 			person = _person(bundle, known)
@@ -102,7 +103,8 @@ def plan() -> dict:
 			todo.append(item)
 		origin = dict(snapshot["source"])
 	return {
-		"summary": {"people_with_changes": len(todo), **dict(sorted(counts.items()))},
+		"summary": {"people_with_changes": len(todo),
+			"applications the history import made, to record as theirs": len(unrecorded), **dict(sorted(counts.items()))},
 		"details": {
 			"examples": [{"person": i["person"]["profile"], "volunteer": i["volunteer"],
 				"new_memberships": i["memberships"], "applications": [a["name"] for a in i["applications"]],
@@ -110,6 +112,7 @@ def plan() -> dict:
 			**{kind: rows[:LISTED] for kind, rows in listed.items()},
 		},
 		"todo": todo,
+		"unrecorded": unrecorded,
 		"source": origin,
 	}
 
@@ -139,6 +142,26 @@ def _known() -> SimpleNamespace:
 		memberships=table(f"""select name, membership_status, approval_state, valid_to, payment_transaction,
 			accounting_status, proof_verified_on from `tab{MEMBERSHIP}`"""),
 	)
+
+
+def _unrecorded_applications(known) -> list[dict]:
+	"""Applications people sent after their own import came in with the history,
+	which leaves only an archive row. Every repair, and saving an old decision,
+	looks for a migration record: give them one, and use them here as theirs."""
+	keys = {profile: key for key, profile in known.people.items()}
+	recorded = {target for (_dt, _name, target_dt), target in known.ledger.items() if target_dt == APPLICATION}
+	found = {}
+	for row in frappe.db.sql(f"""select l.source_name, l.source_hash, l.target_name, a.red_profile
+		from `tab{ARCHIVE}` l join `tab{APPLICATION}` a on a.name = l.target_name
+		where l.source_doctype = 'Job Applicant' and l.conversion_status = 'Converted' and l.target_doctype = %s
+		order by l.creation""", (APPLICATION,), as_dict=True):
+		key = ("Job Applicant", str(row.source_name), APPLICATION)
+		if key in known.ledger or row.target_name in recorded or row.red_profile not in keys:
+			continue
+		found[key] = {"source_name": row.source_name, "source_hash": row.source_hash,
+			"target_name": row.target_name, "person_key": keys[row.red_profile]}
+	known.ledger.update({key: row["target_name"] for key, row in found.items()})
+	return list(found.values())
 
 
 def _person(bundle, known):
@@ -267,6 +290,12 @@ def apply(plan, progress, quiet) -> dict:
 
 	account, run_id = _account_here(), _run_id("people-updates")
 	done, failed, renumbered = Counter(), [], []
+	for row in plan.get("unrecorded", ()):
+		frappe.get_doc({"doctype": LEDGER, "source_doctype": "Job Applicant", "target_doctype": APPLICATION,
+			"outcome": "created", "run_id": run_id, "migrated_on": now_datetime(), **row}).insert(ignore_permissions=True)
+		done["applications_recorded"] += 1
+	if plan.get("unrecorded"):
+		_commit_page(quiet)
 	for position, item in enumerate(plan["todo"], start=1):
 		frappe.db.savepoint("people_update")
 		trusted = frappe.flags.vmms_migration_import

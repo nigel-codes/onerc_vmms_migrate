@@ -998,14 +998,18 @@ def plan_original_creators() -> dict:
 	  Anything a reviewer has done since keeps its date;
 	- a record already carrying an old creation date was restored by an earlier
 	  run. Its owner is then often its last editor too, so that comparison says
-	  nothing any more: its last change is never touched again.
+	  nothing any more: its last change goes back only when its time shows the
+	  import or a repair made it, or the old date still stands under the
+	  import's own name (accounts, whose creation date the import kept).
 	"""
-	ledger = frappe.db.sql("""select source_doctype, source_name, target_doctype, target_name
+	ledger = frappe.db.sql("""select source_doctype, source_name, target_doctype, target_name, creation
 		from `tabLegacy Migration Record` where target_doctype in %s""", (ORIGIN_TARGETS,))
+	written = defaultdict(list)
 	wanted = defaultdict(set)
 	sources = defaultdict(list)
 	profiles = set()
-	for source_dt, source_name, target_dt, target_name in ledger:
+	for source_dt, source_name, target_dt, target_name, on in ledger:
+		written[(target_dt, target_name)].append(on)
 		if target_dt == "Red Profile":
 			profiles.add(target_name)
 		elif source_dt in ORIGIN_SOURCES:
@@ -1030,18 +1034,28 @@ def plan_original_creators() -> dict:
 				if profile in profiles:
 					sources[("Red Profile", profile)] += sources.get((doctype, name), [])
 
-	accounts = dict(frappe.db.sql("""select source_name, target_name from `tabLegacy Migration Record`
-		where source_doctype = 'User' and target_doctype = 'User'"""))
-	present = set(_column("select name from tabUser"))
+	# An old name is an email, stored however it was first typed.
+	accounts = {str(old).lower(): new for old, new in frappe.db.sql("""select source_name, target_name
+		from `tabLegacy Migration Record` where source_doctype = 'User' and target_doctype = 'User'""")}
+	present = {name.lower(): name for name in _column("select name from tabUser")}
+	operators, (windows, _skipped) = _operators(), _repair_times()
 	how = Counter()
 
+	def ours(doctype, current):
+		"""The import or a repair made this change: under an account they ran
+		as, within a minute of the ledger row or while Apply repairs ran."""
+		return current.modified_by in operators and (
+			any(abs((current.modified - on).total_seconds()) <= IMPORT_SECONDS for on in written[(doctype, current.name)])
+			or any(start <= current.modified <= end for start, end in windows))
+
 	def account(old):
+		old = str(old or "").lower()
 		if old in accounts:
 			how["the account it became here"] += 1
 			return accounts[old]
-		if old and old in present:
+		if old in present:
 			how["the same account here"] += 1
-			return old
+			return present[old]
 		how["Administrator (that account is not on this site)"] += 1
 		return "Administrator"
 
@@ -1052,7 +1066,7 @@ def plan_original_creators() -> dict:
 			for current in frappe.db.sql(f"""select name, owner, creation, modified, modified_by
 				from `tab{doctype}` where name in %s""", (tuple(part),), as_dict=True):
 				found = [stamps[key] for key in sources[(doctype, current.name)] if key in stamps]
-				change = original_stamp(found, current, account)
+				change = original_stamp(found, current, account, ours(doctype, current), operators)
 				if change is None:
 					outcomes[f"{doctype}: old record not in the capture"] += 1
 				elif change:
@@ -1072,9 +1086,10 @@ def plan_original_creators() -> dict:
 	}
 
 
-def original_stamp(found, current, account) -> dict | None:
+def original_stamp(found, current, account, ours=False, operators=()) -> dict | None:
 	"""The fields to change on one record, {} when it is already right, or None
-	when none of its old records is in the capture."""
+	when none of its old records is in the capture. ours: its last change is
+	known to be the import's or a repair's."""
 	found = [row for row in found if row.get("creation")]
 	if not found:
 		return None
@@ -1082,7 +1097,11 @@ def original_stamp(found, current, account) -> dict | None:
 	last = max(found, key=lambda row: str(row.get("modified") or row["creation"]))
 	wanted = {"owner": account(first.get("owner")), "creation": first["creation"]}
 	restored = any(_same(current.creation, str(row["creation"])) for row in found)
-	if not restored and current.modified_by == current.owner:
+	kept = next((row for row in found if row.get("modified") and _same(current.modified, str(row["modified"]))), None)
+	if kept and current.modified_by in operators:
+		# The import kept the old change date and put its own name to it.
+		wanted["modified_by"] = account(kept.get("modified_by") or first.get("owner"))
+	elif ours or (not restored and current.modified_by == current.owner):
 		wanted["modified"] = max(str(last.get("modified") or last["creation"]), str(first["creation"]))
 		wanted["modified_by"] = account(last.get("modified_by") or first.get("owner"))
 	return {field: value for field, value in wanted.items() if not _same(current.get(field), value)}
@@ -1224,6 +1243,7 @@ ENTRIES = {
 	"changes the import saved": "Version",
 	"changes these repairs saved": "Version",
 	"new account shared with its owner": "Comment",
+	"assignments these repairs noted": "Comment",
 	"files the import attached": "Comment",
 }
 
@@ -1235,9 +1255,11 @@ def plan_import_entries() -> dict:
 	The old site has no such entries. Each kind is recognised by what only the
 	import leaves behind, always under an account the import ran as:
 
-	- a change saved within a minute of the record's own ledger row;
+	- a change saved within a minute of the record's own ledger row (the import
+	  saved part of each person as Administrator);
 	- a change saved while Apply repairs was running (its report has the times);
 	- the share Frappe adds when an account is inserted;
+	- "X assigned Y" noted while Apply repairs was running;
 	- an attachment under the import's own file name, made with the File row.
 
 	Old edits brought across are never matched: their Version names are the
@@ -1252,8 +1274,8 @@ def plan_import_entries() -> dict:
 		on_version = ledger.format("v.ref_doctype", "v.docname")
 		on_comment = ledger.format("c.reference_doctype", "c.reference_name")
 		found["changes the import saved"] = _column(f"""select distinct v.name from tabVersion v {on_version}
-			where v.owner = l.owner and char_length(v.name) != 32
-			and abs(timestampdiff(second, l.creation, v.creation)) <= %s""", (IMPORT_SECONDS,))
+			where v.owner in %s and char_length(v.name) != 32
+			and abs(timestampdiff(second, l.creation, v.creation)) <= %s""", (operators, IMPORT_SECONDS))
 		windows, skipped = _repair_times()
 		during = set()
 		for start, end in windows:
@@ -1264,8 +1286,13 @@ def plan_import_entries() -> dict:
 				and v.creation between %s and %s""", (operators, start, end)))
 		found["changes these repairs saved"] = sorted(during - set(found["changes the import saved"]))
 		found["new account shared with its owner"] = _column(f"""select distinct c.name from tabComment c {on_comment}
-			where c.reference_doctype = 'User' and c.comment_type = 'Shared' and c.owner = l.owner and l.outcome = 'created'
-			and c.creation <= date_add(l.creation, interval %s second)""", (IMPORT_SECONDS,))
+			where c.reference_doctype = 'User' and c.comment_type = 'Shared' and c.owner in %s and l.outcome = 'created'
+			and c.creation <= date_add(l.creation, interval %s second)""", (operators, IMPORT_SECONDS))
+		assigned = set()
+		for start, end in windows:
+			assigned |= set(_column(f"""select distinct c.name from tabComment c {on_comment} where c.owner in %s
+				and c.comment_type in ('Assigned', 'Assignment Completed') and c.creation between %s and %s""", (operators, start, end)))
+		found["assignments these repairs noted"] = sorted(assigned)
 		found["files the import attached"] = _column("""select distinct c.name from tabComment c join tabFile f
 			on f.attached_to_doctype = c.reference_doctype and f.attached_to_name = c.reference_name
 			where c.comment_type = 'Attachment' and c.content regexp %s and f.file_url regexp %s

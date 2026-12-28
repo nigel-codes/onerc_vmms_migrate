@@ -353,6 +353,20 @@ class TestOriginalCreators(TestCase):
 		first = {**old, "creation": "2024-01-02 10:00:00"}
 		self.assertEqual(repairs.original_stamp([first, later], current, self.account), {"creation": "2024-01-02 10:00:00"})
 
+	def test_an_account_the_import_stamped_gets_its_old_last_change(self):
+		"""The import kept an account's creation date, so only the time of the
+		change shows it was the import's."""
+		old = {"owner": "kept@x.org", "creation": "2025-01-02 10:00:00", "modified": "2025-03-04 10:00:00", "modified_by": "kept@x.org"}
+		current = self.current(owner="kept@x.org", creation=datetime.datetime(2025, 1, 2, 10), modified_by="Administrator")
+		self.assertEqual(repairs.original_stamp([old], current, self.account, False, ("Administrator",)), {})
+		self.assertEqual(repairs.original_stamp([old], current, self.account, True, ("Administrator",)),
+			{"modified": "2025-03-04 10:00:00", "modified_by": "kept@x.org"})
+		# The old date was kept and only the name is the import's.
+		current.modified = datetime.datetime(2025, 3, 4, 10)
+		self.assertEqual(repairs.original_stamp([old], current, self.account, False, ("Administrator",)), {"modified_by": "kept@x.org"})
+		current.modified_by = "reviewer@x.org"
+		self.assertEqual(repairs.original_stamp([old], current, self.account, False, ("Administrator",)), {})
+
 	def test_a_record_already_right_needs_nothing_and_one_without_old_records_is_reported(self):
 		old = {"owner": "kept@x.org", "creation": "2025-01-02 10:00:00", "modified": "2025-01-02 10:00:00", "modified_by": "kept@x.org"}
 		current = frappe._dict(owner="kept@x.org", creation=datetime.datetime(2025, 1, 2, 10), modified=datetime.datetime(2025, 1, 2, 10), modified_by="kept@x.org")

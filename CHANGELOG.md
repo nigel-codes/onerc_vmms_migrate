@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.12 — 2026-12-28
+
+- `original_creators` restores the last editor and change date where the import or a repair left its own: judged by the time of the change against the migration record and the repair runs, so accounts (whose creation date the import kept) are covered. A later edit by anyone is left. Old names match whatever their letter case.
+- `import_entries` also removes what the import saved as Administrator while running under another account, and the "assigned" notes the repairs made.
+
 ## 0.10.11 — 2026-12-27
 
 - `people_updates` gives a migration record to applications the history import made (people who applied again after their own import), so the repairs recognise them, an old decision on them can be saved, and a volunteer accepted from one is put on it instead of on a second application.

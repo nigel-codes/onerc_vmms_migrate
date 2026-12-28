@@ -1,4 +1,4 @@
-# VMMS migration receiver — 0.10.11
+# VMMS migration receiver — 0.10.12
 
 Project mapping, dynamic numbering and exact volunteer participation-link checks
 are described in [Project preparation](docs/project-mapping-2026-11-15.md).

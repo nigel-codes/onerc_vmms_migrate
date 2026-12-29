@@ -14,6 +14,7 @@ const repair_choices = [
  ['reviewer_notes', 'Copy the comments reviewers left on old applications and memberships'],
  ['original_creators', 'Give imported people records their original creator and dates'],
  ['history_authors', 'Give imported projects, deployments and events their original creator and last editor'],
+ ['form_records', 'Copy the RRA, Hackathon, ICHA, RISE and RPL records'],
  ['import_entries', 'Remove the change and attachment entries the import itself added'],
  ['held_mail', 'Set aside mail queued during the cutover so it is not sent']
 ];

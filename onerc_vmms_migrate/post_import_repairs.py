@@ -41,6 +41,10 @@ Added on 16 November 2026, for the history import and the end of the cutover:
    volunteer record, new memberships, and decisions on what was waiting
    (`people_catch_up`, 27 December). Runs before 4 and 5, which finish the job.
 
+16. The data capture forms' records (RRA, Hackathon, ICHA, RISE, RPL) come
+   across as they are, once that app is on the site (`form_records`,
+   29 December).
+
 Each repair finds what still needs repairing, so it is safe to run again: after
 a later people capture it repairs only the newcomers, and a stopped run is
 simply started again. Preview writes a report and changes nothing. Apply runs
@@ -60,7 +64,7 @@ from pathlib import Path
 import frappe
 from frappe.utils import get_datetime, getdate, now_datetime, today
 
-from onerc_vmms_migrate import people_catch_up, silence, workspace
+from onerc_vmms_migrate import form_records, people_catch_up, silence, workspace
 
 SETTINGS = "VMMS Migration Settings"
 ARCHIVE = "Legacy VMMS Document"
@@ -81,6 +85,7 @@ REPAIRS = {
 	"reviewer_notes": "Copy the comments reviewers left on old applications and memberships",
 	"original_creators": "Give imported people records their original creator and dates",
 	"history_authors": "Give imported projects, deployments and events their original creator and last editor",
+	"form_records": "Copy the RRA, Hackathon, ICHA, RISE and RPL records",
 	"import_entries": "Remove the change and attachment entries the import itself added",
 	"held_mail": "Set aside mail queued during the cutover so it is not sent",
 }
@@ -1409,6 +1414,7 @@ PLANS = {
 	"reviewer_notes": plan_reviewer_notes,
 	"original_creators": plan_original_creators,
 	"history_authors": plan_history_authors,
+	"form_records": form_records.plan,
 	"import_entries": plan_import_entries,
 	"held_mail": plan_held_mail,
 }
@@ -1426,6 +1432,7 @@ APPLY = {
 	"reviewer_notes": apply_reviewer_notes,
 	"original_creators": apply_original_creators,
 	"history_authors": apply_original_creators,
+	"form_records": form_records.apply,
 	"import_entries": apply_import_entries,
 	"held_mail": apply_held_mail,
 }

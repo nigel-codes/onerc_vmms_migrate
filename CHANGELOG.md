@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.13 — 2026-12-29
+
+- New repair `form_records` (`form_records.py`): copies the data capture forms' records (RRA, Hackathon, ICHA, RISE, RPL, branch M-Pesa accounts) as they are, with their rows, comments, change history, files, creators and dates. Needs a capture taken with VMMS Export 0.6.0 and the new `data_capture_forms` on this site. Nothing is saved, so nobody is emailed. Numbering continues after the highest old number; an email campaign that was still sending arrives paused; RRA facilitators are listed from the registrations that name them. Volunteer Awards stay out, and are counted in the preview. So are certificate requests and recommendation letters: vmmsx has its own service certificates.
+
 ## 0.10.12 — 2026-12-28
 
 - `original_creators` restores the last editor and change date where the import or a repair left its own: judged by the time of the change against the migration record and the repair runs, so accounts (whose creation date the import kept) are covered. A later edit by anyone is left. Old names match whatever their letter case.

@@ -64,7 +64,7 @@ from pathlib import Path
 import frappe
 from frappe.utils import get_datetime, getdate, now_datetime, today
 
-from onerc_vmms_migrate import form_records, people_catch_up, silence, workspace
+from onerc_vmms_migrate import form_records, people_catch_up, profile_catch_up, silence, workspace
 
 SETTINGS = "VMMS Migration Settings"
 ARCHIVE = "Legacy VMMS Document"
@@ -76,6 +76,7 @@ REPAIRS = {
 	"desk_access": "Take the desk away from volunteers and members",
 	"coordinator_areas": "Give County Coordinators their old branch",
 	"people_updates": "Bring in what the old site changed for people already imported",
+	"profile_updates": "Bring in what people changed on their old profile after we imported them",
 	"waiting_applications": "Put Hold and Replied applications back in review",
 	"approved_without_volunteer": "Make volunteers from approved applications that have none",
 	"identity_numbers": "File untyped 7–8 digit ID numbers as National ID",
@@ -1405,6 +1406,7 @@ PLANS = {
 	"desk_access": plan_desk_access,
 	"coordinator_areas": plan_coordinator_areas,
 	"people_updates": people_catch_up.plan,
+	"profile_updates": profile_catch_up.plan,
 	"waiting_applications": plan_waiting_applications,
 	"approved_without_volunteer": plan_approved_without_volunteer,
 	"identity_numbers": plan_identity_numbers,
@@ -1423,6 +1425,7 @@ APPLY = {
 	"desk_access": apply_desk_access,
 	"coordinator_areas": apply_coordinator_areas,
 	"people_updates": people_catch_up.apply,
+	"profile_updates": profile_catch_up.apply,
 	"waiting_applications": apply_waiting_applications,
 	"approved_without_volunteer": apply_approved_without_volunteer,
 	"identity_numbers": apply_identity_numbers,

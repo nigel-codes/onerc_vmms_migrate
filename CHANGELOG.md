@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.14 — 2026-12-30
+
+- Repairs: `profile_updates` brings in what people changed on their old profile after
+  they were imported. Compared field by field with the version imported; what was
+  changed on this site since is kept and listed.
+- A membership made here gives its number up to the old site's holder, as volunteers
+  and members already did. Payments follow the membership to its new number.
+
 ## 0.10.13 — 2026-12-29
 
 - New repair `form_records` (`form_records.py`): copies the data capture forms' records (RRA, Hackathon, ICHA, RISE, RPL, branch M-Pesa accounts) as they are, with their rows, comments, change history, files, creators and dates. Needs a capture taken with VMMS Export 0.6.0 and the new `data_capture_forms` on this site. Nothing is saved, so nobody is emailed. Numbering continues after the highest old number; an email campaign that was still sending arrives paused; RRA facilitators are listed from the registrations that name them. Volunteer Awards stay out, and are counted in the preview. So are certificate requests and recommendation letters: vmmsx has its own service certificates.

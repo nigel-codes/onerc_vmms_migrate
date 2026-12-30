@@ -5,6 +5,7 @@ const repair_choices = [
  ['desk_access', 'Take the desk away from volunteers and members'],
  ['coordinator_areas', 'Give County Coordinators their old branch'],
  ['people_updates', 'Bring in what the old site changed for people already imported'],
+ ['profile_updates', 'Bring in what people changed on their old profile after we imported them'],
  ['waiting_applications', 'Put Hold and Replied applications back in review'],
  ['approved_without_volunteer', 'Make volunteers from approved applications that have none'],
  ['identity_numbers', 'File untyped 7–8 digit ID numbers as National ID'],

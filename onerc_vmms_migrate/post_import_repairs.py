@@ -41,6 +41,10 @@ Added on 16 November 2026, for the history import and the end of the cutover:
    volunteer record, new memberships, and decisions on what was waiting
    (`people_catch_up`, 27 December). Runs before 4 and 5, which finish the job.
 
+16. The data capture forms' records (RRA, Hackathon, ICHA, RISE, RPL) come
+   across as they are, once that app is on the site (`form_records`,
+   29 December).
+
 Each repair finds what still needs repairing, so it is safe to run again: after
 a later people capture it repairs only the newcomers, and a stopped run is
 simply started again. Preview writes a report and changes nothing. Apply runs
@@ -60,7 +64,7 @@ from pathlib import Path
 import frappe
 from frappe.utils import get_datetime, getdate, now_datetime, today
 
-from onerc_vmms_migrate import people_catch_up, silence, workspace
+from onerc_vmms_migrate import form_records, people_catch_up, profile_catch_up, silence, workspace
 
 SETTINGS = "VMMS Migration Settings"
 ARCHIVE = "Legacy VMMS Document"
@@ -72,6 +76,7 @@ REPAIRS = {
 	"desk_access": "Take the desk away from volunteers and members",
 	"coordinator_areas": "Give County Coordinators their old branch",
 	"people_updates": "Bring in what the old site changed for people already imported",
+	"profile_updates": "Bring in what people changed on their old profile after we imported them",
 	"waiting_applications": "Put Hold and Replied applications back in review",
 	"approved_without_volunteer": "Make volunteers from approved applications that have none",
 	"identity_numbers": "File untyped 7–8 digit ID numbers as National ID",
@@ -81,6 +86,7 @@ REPAIRS = {
 	"reviewer_notes": "Copy the comments reviewers left on old applications and memberships",
 	"original_creators": "Give imported people records their original creator and dates",
 	"history_authors": "Give imported projects, deployments and events their original creator and last editor",
+	"form_records": "Copy the RRA, Hackathon, ICHA, RISE and RPL records",
 	"import_entries": "Remove the change and attachment entries the import itself added",
 	"held_mail": "Set aside mail queued during the cutover so it is not sent",
 }
@@ -1400,6 +1406,7 @@ PLANS = {
 	"desk_access": plan_desk_access,
 	"coordinator_areas": plan_coordinator_areas,
 	"people_updates": people_catch_up.plan,
+	"profile_updates": profile_catch_up.plan,
 	"waiting_applications": plan_waiting_applications,
 	"approved_without_volunteer": plan_approved_without_volunteer,
 	"identity_numbers": plan_identity_numbers,
@@ -1409,6 +1416,7 @@ PLANS = {
 	"reviewer_notes": plan_reviewer_notes,
 	"original_creators": plan_original_creators,
 	"history_authors": plan_history_authors,
+	"form_records": form_records.plan,
 	"import_entries": plan_import_entries,
 	"held_mail": plan_held_mail,
 }
@@ -1417,6 +1425,7 @@ APPLY = {
 	"desk_access": apply_desk_access,
 	"coordinator_areas": apply_coordinator_areas,
 	"people_updates": people_catch_up.apply,
+	"profile_updates": profile_catch_up.apply,
 	"waiting_applications": apply_waiting_applications,
 	"approved_without_volunteer": apply_approved_without_volunteer,
 	"identity_numbers": apply_identity_numbers,
@@ -1426,6 +1435,7 @@ APPLY = {
 	"reviewer_notes": apply_reviewer_notes,
 	"original_creators": apply_original_creators,
 	"history_authors": apply_original_creators,
+	"form_records": form_records.apply,
 	"import_entries": apply_import_entries,
 	"held_mail": apply_held_mail,
 }

@@ -5,6 +5,7 @@ const repair_choices = [
  ['desk_access', 'Take the desk away from volunteers and members'],
  ['coordinator_areas', 'Give County Coordinators their old branch'],
  ['people_updates', 'Bring in what the old site changed for people already imported'],
+ ['profile_updates', 'Bring in what people changed on their old profile after we imported them'],
  ['waiting_applications', 'Put Hold and Replied applications back in review'],
  ['approved_without_volunteer', 'Make volunteers from approved applications that have none'],
  ['identity_numbers', 'File untyped 7–8 digit ID numbers as National ID'],
@@ -14,6 +15,7 @@ const repair_choices = [
  ['reviewer_notes', 'Copy the comments reviewers left on old applications and memberships'],
  ['original_creators', 'Give imported people records their original creator and dates'],
  ['history_authors', 'Give imported projects, deployments and events their original creator and last editor'],
+ ['form_records', 'Copy the RRA, Hackathon, ICHA, RISE and RPL records'],
  ['import_entries', 'Remove the change and attachment entries the import itself added'],
  ['held_mail', 'Set aside mail queued during the cutover so it is not sent']
 ];

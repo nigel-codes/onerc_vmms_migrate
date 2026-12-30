@@ -8,7 +8,8 @@ them here), that record moves to the next free number and every link follows
 moves: two old records claiming one number still stops for review.
 """
 
-RENUMBERED = ("VMMS Volunteer", "VMMS Member")
+RENUMBERED = ("VMMS Volunteer", "VMMS Member", "VMMS Membership")
+PAYMENT = "OneRC Payment Transaction"
 
 
 def original_name(names):
@@ -47,12 +48,27 @@ def give_up_number(doctype, name, profile):
     Runs inside the person's savepoint: if they fail, the number moves back."""
     import frappe
     from frappe.model.rename_doc import rename_doc
-    if (doctype not in RENUMBERED or frappe.db.get_value(doctype, name, 'red_profile') == profile
-            or from_old_site(doctype, name)):
+    # One person has one volunteer and one member record, so a record of theirs
+    # already here is a review question. Memberships are many to a person.
+    theirs = doctype != 'VMMS Membership' and frappe.db.get_value(doctype, name, 'red_profile') == profile
+    if doctype not in RENUMBERED or theirs or from_old_site(doctype, name):
         raise ValueError(f'{doctype} {name} already exists; resolve its identity before import.')
     new = next_number(doctype)
     rename_doc(doctype, name, new, force=True, ignore_permissions=True, show_alert=False, rebuild_search=False)
+    # The payments app names what a payment is for in plain text, which a rename
+    # does not follow. Left behind, a late confirmation would pay for whoever
+    # takes the number.
+    if frappe.db.table_exists(PAYMENT):
+        for payment in frappe.get_all(PAYMENT, filters={'source_doctype': doctype, 'source_document': name}, pluck='name'):
+            frappe.db.set_value(PAYMENT, payment, 'source_document', new, update_modified=False)
     return {'doctype': doctype, 'number': name, 'now': new}
+
+
+def free_membership_number(name, renumbered):
+    """The same rule for a membership, which historical.insert writes."""
+    import frappe
+    if frappe.db.exists('VMMS Membership', name):
+        renumbered.append(give_up_number('VMMS Membership', name, None))
 
 
 def create(doctype, profile, source_names, values, renumbered=None):

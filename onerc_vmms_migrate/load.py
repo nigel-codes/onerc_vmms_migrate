@@ -526,7 +526,7 @@ def _mark_approved(doc) -> None:
 
 
 def _member(ctx, profile: str) -> str:
-	from onerc_vmms_migrate.identity import assert_same_name, create, original_name
+	from onerc_vmms_migrate.identity import assert_same_name, create, free_membership_number, original_name
 
 	bundle = ctx["bundle"]
 	data = bundle["member"]
@@ -587,6 +587,7 @@ def _member(ctx, profile: str) -> str:
 		doc.update(values)
 		doc._action = "save"
 		doc.validate()
+		free_membership_number(row["source_name"], ctx.setdefault("renumbered", []))
 		doc = insert("VMMS Membership", values, name=row["source_name"])
 
 		_ledger(ctx, "VM Membership", row["source_name"], "VMMS Membership", doc.name)

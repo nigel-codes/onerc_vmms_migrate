@@ -763,25 +763,12 @@ class Loader:
             self.one('Job Applicant',row,'VMMS Volunteer Application',build)
 
     def availability(self):
-        from onerc_vmms_migrate.availability_model import windows,day
-        from onerc_vmms_migrate.reference import ensure,stable_key
-        shift_map={}
-        for row in self.history.rows('Shift Type'):
-            parts=windows(row.get('start_time'),row.get('end_time'))
-            if len(parts)>1:
-                self.warnings.append({'source_doctype':'Shift Type','source_name':row['name'],
-                    'warning':'Overnight availability expanded onto consecutive days; evening ends at 23:59:59. Exact original times retained in source archive and slot descriptions.'})
-            shift_map[row['name']]=[]
-            for offset,start,end in parts:
-                label='Legacy VMMS: '+row['name']+' ('+str(start or 'unspecified')+'–'+str(end or 'unspecified')+')'
-                if len(label)>140:label=label[:110]+' '+stable_key(label)
-                description='Original recorded shift: '+str(row.get('start_time'))+' to '+str(row.get('end_time'))+'.'
-                if len(parts)>1:
-                    description+=' Overnight HRMS shift expanded onto its start day and following day. The evening boundary uses 23:59:59; original exact times are retained above.'
-                target=ensure('VMMS Availability Slot','slot_name',label,'slot_key',
-                    {'start_time':start,'end_time':end,'is_active':int(bool(start and end)),'description':description})
-                shift_map[row['name']].append((offset,target))
-        unspecified=ensure('VMMS Availability Slot','slot_name','Legacy availability (time not recorded)','slot_key',{'is_active':0})
+        from onerc_vmms_migrate.availability_model import slot_for
+        # The old shifts go onto this society's own slots, matched by name. The
+        # portal lists every slot, so one of ours would show there (user decision,
+        # 30 December 2026). The exact old times stay in the source archive.
+        slots={name:frappe.db.exists('VMMS Availability Slot',name) for name in ('morning','afternoon','evening','overnight')}
+        shift_map={row['name']:slots.get(slot_for(row['name'])) for row in self.history.rows('Shift Type')}
         # Native availability is one current schedule per volunteer. Keep each
         # preceding dated schedule in the immutable historical archive.
         latest={}
@@ -794,11 +781,10 @@ class Loader:
             def build(r):
                 days=[]
                 for child in self.history.children('Personnel Availability Schedule',r['name'],'schedules'):
-                    slots=shift_map.get(child.get('shift_type')) if child.get('shift_type') else [(0,unspecified)]
-                    if not slots:raise ValueError('Availability day references an unknown shift')
-                    for offset,slot in slots:
-                        item={'day':day(child.get('day'),offset),'availability_slot':slot}
-                        if item not in days:days.append(item)
+                    slot=shift_map.get(child.get('shift_type'))
+                    if not slot:raise ValueError('Availability day has no matching slot here: '+str(child.get('shift_type') or 'no shift recorded'))
+                    item={'day':child.get('day'),'availability_slot':slot}
+                    if item not in days:days.append(item)
                 return {'volunteer':self.target('Employee',r.get('employee'),'VMMS Volunteer'),
                     'available_on_holidays':r.get('available_on_holidays'),
                     'valid_from':r.get('start_date'),'valid_to':r.get('end_date'),'available_days':days}

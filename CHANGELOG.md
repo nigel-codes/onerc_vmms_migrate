@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.15 — 2026-12-30
+
+- Availability from the old site goes onto this site's own Morning, Afternoon and
+  Overnight slots, matched by name. No "Legacy" slots are made any more.
+
 ## 0.10.14 — 2026-12-30
 
 - Repairs: `profile_updates` brings in what people changed on their old profile after
